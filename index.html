@@ -1,0 +1,363 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Discord DM Logger</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+    }
+
+    body {
+      margin: 0;
+      padding: 24px;
+      background: #0f172a;
+      color: #e5e7eb;
+    }
+
+    .app {
+      max-width: 640px;
+      margin: 0 auto;
+      background: #020617;
+      border-radius: 12px;
+      padding: 20px 20px 24px;
+      box-shadow: 0 18px 45px rgba(0, 0, 0, 0.5);
+      border: 1px solid #1f2937;
+    }
+
+    h1 {
+      margin: 0 0 4px;
+      font-size: 22px;
+    }
+
+    .subtitle {
+      margin: 0 0 16px;
+      color: #9ca3af;
+      font-size: 14px;
+    }
+
+    form {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
+    input[type="text"] {
+      flex: 1;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid #374151;
+      background: #020617;
+      color: #e5e7eb;
+      font-size: 14px;
+    }
+
+    input[type="text"]::placeholder {
+      color: #6b7280;
+    }
+
+    input[type="text"]:focus {
+      outline: none;
+      border-color: #6366f1;
+      box-shadow: 0 0 0 1px #6366f1;
+    }
+
+    button {
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: none;
+      background: #6366f1;
+      color: white;
+      font-size: 14px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+
+    button:hover {
+      filter: brightness(1.1);
+    }
+
+    .status {
+      font-size: 13px;
+      margin-bottom: 14px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      display: none;
+    }
+
+    .status--new {
+      display: block;
+      background: rgba(34, 197, 94, 0.1);
+      border: 1px solid rgba(34, 197, 94, 0.4);
+      color: #bbf7d0;
+    }
+
+    .status--exists {
+      display: block;
+      background: rgba(234, 179, 8, 0.08);
+      border: 1px solid rgba(234, 179, 8, 0.4);
+      color: #facc15;
+    }
+
+    .status--error {
+      display: block;
+      background: rgba(239, 68, 68, 0.1);
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      color: #fecaca;
+    }
+
+    .table-wrapper {
+      margin-top: 10px;
+      max-height: 320px;
+      overflow: auto;
+      border-radius: 10px;
+      border: 1px solid #1f2937;
+      background: #020617;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+
+    thead {
+      position: sticky;
+      top: 0;
+      background: #020617;
+      z-index: 1;
+    }
+
+    th, td {
+      padding: 8px 10px;
+      text-align: left;
+      border-bottom: 1px solid #111827;
+    }
+
+    th {
+      color: #9ca3af;
+      font-weight: 500;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+    }
+
+    tbody tr:nth-child(even) {
+      background: #020617;
+    }
+
+    tbody tr:nth-child(odd) {
+      background: #030712;
+    }
+
+    .empty-state {
+      padding: 10px;
+      font-size: 13px;
+      color: #6b7280;
+    }
+
+    .meta {
+      margin-top: 8px;
+      font-size: 11px;
+      color: #6b7280;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .pill {
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid #374151;
+      font-size: 11px;
+      color: #9ca3af;
+    }
+
+    @media (max-width: 480px) {
+      body {
+        padding: 12px;
+      }
+      .app {
+        padding: 16px;
+      }
+      form {
+        flex-direction: column;
+      }
+      button {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1>Discord DM Log</h1>
+    <p class="subtitle">Check if you’ve already messaged someone before you DM them again.</p>
+
+    <form id="check-form">
+      <input
+        id="username-input"
+        type="text"
+        placeholder="Paste Discord username or ID (e.g. user#1234)"
+        autocomplete="off"
+      />
+      <button type="submit">Check &amp; Log</button>
+    </form>
+
+    <div id="status" class="status"></div>
+
+    <div class="meta">
+      <span class="pill" id="count-pill">0 logged</span>
+      <span>Stored locally in this browser (localStorage).</span>
+    </div>
+
+    <div class="table-wrapper" id="table-wrapper">
+      <table id="log-table">
+        <thead>
+          <tr>
+            <th>#</th>
+            <th>Username / ID</th>
+            <th>First logged</th>
+          </tr>
+        </thead>
+        <tbody id="log-tbody">
+          <!-- Rows injected by JS -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = "discordDmLog_v1";
+
+    function loadLog() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return [];
+      try {
+        const parsed = JSON.parse(raw);
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (e) {
+        console.error("Failed to parse log", e);
+        return [];
+      }
+    }
+
+    function saveLog(log) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(log));
+    }
+
+    // Normalize to avoid duplicates from minor casing / spaces
+    function normalize(value) {
+      return value.trim().toLowerCase();
+    }
+
+    let log = loadLog();
+
+    const form = document.getElementById("check-form");
+    const input = document.getElementById("username-input");
+    const statusEl = document.getElementById("status");
+    const tbody = document.getElementById("log-tbody");
+    const countPill = document.getElementById("count-pill");
+
+    function setStatus(message, type) {
+      statusEl.textContent = message;
+      statusEl.className = "status"; // reset
+      if (type === "new") statusEl.classList.add("status--new");
+      else if (type === "exists") statusEl.classList.add("status--exists");
+      else if (type === "error") statusEl.classList.add("status--error");
+    }
+
+    function formatDate(isoString) {
+      const d = new Date(isoString);
+      if (Number.isNaN(d.getTime())) return isoString;
+      return d.toLocaleString();
+    }
+
+    function findEntry(normalizedUsername) {
+      return log.find((entry) => entry.normalized === normalizedUsername);
+    }
+
+    function renderTable() {
+      tbody.innerHTML = "";
+      if (!log.length) {
+        const tr = document.createElement("tr");
+        const td = document.createElement("td");
+        td.colSpan = 3;
+        td.className = "empty-state";
+        td.textContent = "No DMs logged yet. Start by checking a username above.";
+        tr.appendChild(td);
+        tbody.appendChild(tr);
+        countPill.textContent = "0 logged";
+        return;
+      }
+
+      log.forEach((entry, index) => {
+        const tr = document.createElement("tr");
+
+        const indexTd = document.createElement("td");
+        indexTd.textContent = index + 1;
+
+        const userTd = document.createElement("td");
+        userTd.textContent = entry.display;
+
+        const timeTd = document.createElement("td");
+        timeTd.textContent = formatDate(entry.timestamp);
+
+        tr.appendChild(indexTd);
+        tr.appendChild(userTd);
+        tr.appendChild(timeTd);
+        tbody.appendChild(tr);
+      });
+
+      countPill.textContent = `${log.length} logged`;
+    }
+
+    form.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const raw = input.value;
+      const trimmed = raw.trim();
+
+      if (!trimmed) {
+        setStatus("Please paste a username or ID first.", "error");
+        return;
+      }
+
+      const normalizedUsername = normalize(trimmed);
+      const existing = findEntry(normalizedUsername);
+
+      if (existing) {
+        setStatus(
+          `Already logged: you first DM’d "${existing.display}" on ${formatDate(
+            existing.timestamp
+          )}.`,
+          "exists"
+        );
+      } else {
+        const entry = {
+          display: trimmed,
+          normalized: normalizedUsername,
+          timestamp: new Date().toISOString(),
+        };
+        // Add newest at top
+        log.unshift(entry);
+        saveLog(log);
+        renderTable();
+        setStatus(
+          `✅ New: logging first DM to "${entry.display}".`,
+          "new"
+        );
+      }
+
+      input.select(); // keep focus for fast next entry
+    });
+
+    // Initial render
+    renderTable();
+    input.focus();
+  </script>
+</body>
+</html>
